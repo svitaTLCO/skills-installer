@@ -19,7 +19,7 @@ printf 'id=fixture-b\nskills_root=.\ndefault_mode=copy\n' > "$B/installer.conf"
 MA=.fixture-a-installed
 ia(){ HOME="$H" bash "$I" --repo "$A" "$@"; }
 ib(){ HOME="$H" bash "$I" --repo "$B" "$@"; }
-listed(){ find "$1" -mindepth 1 -maxdepth 1 -exec basename {} \; | sort | tr '\n' ' '; }
+listed(){ find "$1" -mindepth 1 -maxdepth 1 ! -name '.*' -exec basename {} \; | sort | tr '\n' ' '; }
 
 H="$T/h1"; mkdir -p "$H"
 ia --agents opencode --skills alpha --global --copy >/dev/null
@@ -69,7 +69,7 @@ ok "unmanaged dirs are refused before anything changes, in both modes (exit 2)"
 
 H="$T/h7"; mkdir -p "$H"
 ia --agents claude --skills alpha --global --copy >/dev/null
-[ -f "$H/.claude/skills/alpha/$MA" ] || fail "copy mode did not stamp its marker"
+grep -q "^alpha	copy	" "$H/.claude/skills/.fixture-a-manifest.tsv" || fail "copy not recorded in the manifest"
 ia --agents claude --skills alpha --global >/dev/null
 [ -L "$H/.claude/skills/alpha" ] || fail "copy -> symlink did not replace the managed copy"
 ia --agents claude --skills alpha --global --copy >/dev/null || fail "symlink -> copy refused its own link"
@@ -121,6 +121,65 @@ ib --agents claude --global --symlink >/dev/null
 ib --agents claude --global --uninstall >/dev/null
 [ -z "$(ls -A "$H/.claude/skills")" ] || fail "root layout: uninstall left content"
 ok "root-level skills layout with default_mode=copy (docs/ and dot-dirs ignored)"
+
+H="$T/h13"; mkdir -p "$H"; D="$H/.claude/skills"
+ia --agents claude --skills alpha,beta --global --copy >/dev/null
+if [ -e "$D/alpha/$MA" ]; then fail "copies must be clean: marker file still written"; fi
+[ "$(wc -l < "$D/.fixture-a-manifest.tsv")" = 2 ] || fail "manifest does not list the two copies"
+ia --agents claude --skills alpha,beta --global doctor >/dev/null || fail "doctor unhealthy after a fresh install"
+echo "local edit" >> "$D/alpha/SKILL.md"
+rc=0; ia --agents claude --skills alpha,beta --global --copy >"$T/o13" 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail "locally modified copy: exit $rc, want 2"
+grep -q "DRIFTED.*alpha" "$T/o13" || fail "locally modified copy not reported as DRIFTED"
+grep -q "local edit" "$D/alpha/SKILL.md" || fail "local edit overwritten without --force"
+rc=0; ia --agents claude --skills alpha --global doctor >/dev/null 2>&1 || rc=$?
+[ "$rc" = 1 ] || fail "doctor did not flag the drifted copy (exit $rc, want 1)"
+rc=0; ia --agents claude --skills alpha --global >/dev/null 2>&1 || rc=$?
+if [ "$rc" != 2 ] || [ -L "$D/alpha" ]; then fail "mode switch replaced a drifted copy without --force"; fi
+echo extra > "$D/beta/added-by-user.txt"
+rc=0; ia --agents claude --skills beta --global --copy >/dev/null 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail "a file added inside a managed copy is not treated as drift"
+ia --agents claude --skills alpha,beta --global --copy --force >/dev/null || fail "--force exited non-zero"
+if grep -q "local edit" "$D/alpha/SKILL.md" || [ -e "$D/beta/added-by-user.txt" ]; then fail "--force did not restore the copies"; fi
+rm "$D/alpha/scripts/run.sh"
+ia --agents claude --skills alpha --global --copy >/dev/null 2>&1 || true
+ia --agents claude --skills alpha --global --copy --force >/dev/null
+[ -f "$D/alpha/scripts/run.sh" ] || fail "missing file not restored"
+ok "copies are tracked by hash: drift is reported (exit 2), kept, and overwritten only with --force"
+
+H="$T/h14"; mkdir -p "$H"; D="$H/.claude/skills"
+ia --agents claude --skills alpha,beta --global --copy >/dev/null
+echo "local edit" >> "$D/alpha/SKILL.md"
+ia --agents claude --global --uninstall >"$T/o14" 2>&1 || fail "uninstall exited non-zero"
+if [ -e "$D/beta" ] || [ ! -f "$D/alpha/SKILL.md" ]; then fail "uninstall must remove intact copies and keep drifted ones"; fi
+[ "$(wc -l < "$D/.fixture-a-manifest.tsv")" = 1 ] || fail "kept copy is no longer tracked"
+ia --agents claude --skills alpha --global --copy --force >/dev/null || fail "--force reinstall over a kept copy refused"
+ia --agents claude --global --uninstall >/dev/null 2>&1
+if [ -e "$D/alpha" ] || [ -e "$D/.fixture-a-manifest.tsv" ]; then fail "clean uninstall left files or its manifest behind"; fi
+ok "uninstall keeps drifted copies tracked; a clean uninstall leaves nothing"
+
+H="$T/h15"; mkdir -p "$H"
+ia --agents claude --global --dry-run >"$T/o15" 2>&1 || fail "--dry-run exited non-zero"
+if [ -e "$H/.claude" ]; then fail "--dry-run wrote to disk"; fi
+grep -q "would install" "$T/o15" || fail "--dry-run does not say what it would do"
+ok "--dry-run writes nothing"
+
+H="$T/h16"; mkdir -p "$H/.claude/skills"; D="$H/.claude/skills"
+cp -r "$A/skills/alpha" "$D/alpha"; touch "$D/alpha/$MA"
+cp -r "$A/skills/beta" "$D/beta"; touch "$D/beta/$MA"; echo "local edit" >> "$D/beta/SKILL.md"
+rc=0; ia --agents claude --skills alpha,beta --global --copy >"$T/o16" 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail "legacy marker copies: exit $rc, want 2 (one drifted)"
+if [ -e "$D/alpha/$MA" ] || ! grep -q "^alpha" "$D/.fixture-a-manifest.tsv"; then fail "identical legacy copy not adopted into the manifest"; fi
+grep -q "local edit" "$D/beta/SKILL.md" || fail "edited legacy copy overwritten without --force"
+ok "legacy marker copies: adopted when identical, reported as drifted when edited"
+
+H="$T/h 17 space"; mkdir -p "$H"
+ia --agents claude,opencode --skills alpha --global --copy >/dev/null || fail "HOME with spaces: install failed"
+if [ ! -f "$H/.claude/skills/alpha/SKILL.md" ] || [ ! -f "$H/.config/opencode/skills/alpha/SKILL.md" ]; then fail "HOME with spaces: targets missing"; fi
+ia --agents claude,opencode --global doctor --skills alpha >/dev/null || fail "HOME with spaces: doctor unhealthy"
+ia --agents claude,opencode --global --uninstall >/dev/null
+if [ -e "$H/.claude/skills/alpha" ]; then fail "HOME with spaces: uninstall left content"; fi
+ok "paths with spaces are handled"
 
 rc=0; HOME="$T/h12" bash "$I" --repo "$T" >/dev/null 2>"$T/e12" || rc=$?
 if [ "$rc" = 0 ] || ! grep -q "installer.conf" "$T/e12"; then fail "missing installer.conf lacks a clear error"; fi
