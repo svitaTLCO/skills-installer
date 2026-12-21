@@ -7,7 +7,7 @@ the machine, and never touches content it did not install.
 - `install.sh`: bash 3.2 or newer (Linux, WSL, macOS).
 - `install.ps1`: Windows PowerShell 5.1 or pwsh; copy mode only.
 
-Status: pre-release. macOS is covered only by the bash 3.2 run of the test
+macOS is covered only by the bash 3.2 run of the test
 suite; no macOS machine has run it.
 
 ## Use from a skills repository
