@@ -141,6 +141,17 @@ try {
   if (Test-Path -LiteralPath (Join-Path $base 'alpha/.fixture-a-installed')) { Fail 'c8: legacy copy not adopted' }
   Write-Output 'ok: a provider-qualified (UNC-style) repository path is handled'
 
+  $p = New-Scratch 'c9'
+  $base = Join-Path $p '.claude/skills'
+  $null = Invoke-Installer ($rb + @('-Agents', 'claude', '-Project')) $p
+  Remove-Item -LiteralPath (Join-Path $base 'rule-one') -Recurse -Force
+  New-Item -ItemType Directory -Path (Join-Path $base 'rule-one') | Out-Null
+  $rc = Invoke-Installer (@('doctor') + $rb + @('-Agents', 'claude', '-Project')) $p
+  if ($rc -ne 1 -or (Out-Text) -notmatch 'MISSING') { Fail "c9: emptied copy not reported as MISSING (exit $rc)" }
+  $rc = Invoke-Installer ($rb + @('-Agents', 'claude', '-Project')) $p
+  if ($rc -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $base 'rule-one/SKILL.md'))) { Fail "c9: emptied copy not restored (exit $rc)" }
+  Write-Output 'ok: a tracked copy with no files left is restored by install'
+
   Write-Output 'test-install-ps1: all checks passed'
 } finally {
   Remove-Item -LiteralPath $script:tempRoot -Recurse -Force -ErrorAction SilentlyContinue

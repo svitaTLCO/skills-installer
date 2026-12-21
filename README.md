@@ -47,6 +47,7 @@ Other options: `--force`, `--dry-run`, `--symlink`, `--repo DIR`.
 |---|---|---|---|
 | Absent | installs | installs | nothing |
 | Ours, intact | refreshes | refreshes | removes |
+| Ours, every file deleted | restores | restores | removes |
 | Ours, modified by hand | reports `DRIFTED`, exit 2 | overwrites | keeps it, still tracked |
 | Not ours (directory or link) | refuses, exit 2, nothing changes | same | keeps it |
 

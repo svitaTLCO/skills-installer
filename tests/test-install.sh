@@ -202,6 +202,18 @@ if [ ! -f "$H/.agents/skills/rule-one/SKILL.md" ] || [ -e "$H/.config/opencode" 
 [ -f "$T/proj19/.opencode/skills/rule-one/SKILL.md" ] || fail "opencode_global_dir must not change the project path"
 ok "opencode_global_dir overrides the global OpenCode destination only"
 
+H="$T/h20"; mkdir -p "$H"; D="$H/.agents/skills"
+ib --agents codex --global >/dev/null
+rm "$D/rule-one/SKILL.md"
+rc=0; ib --agents codex --global doctor >"$T/o20" 2>&1 || rc=$?
+if [ "$rc" != 1 ] || ! grep -q "MISSING.*rule-one" "$T/o20"; then fail "emptied copy not reported as MISSING by doctor"; fi
+ib --agents codex --global >/dev/null || fail "emptied copy not restored by a plain install"
+[ -f "$D/rule-one/SKILL.md" ] || fail "emptied copy still empty after install"
+rm "$D/rule-one/SKILL.md"
+ib --agents codex --global --uninstall >/dev/null
+if [ -e "$D/rule-one" ] || [ -e "$D/.fixture-b-manifest.tsv" ]; then fail "uninstall left an emptied copy or its record behind"; fi
+ok "a tracked copy with no files left is restored by install and removed by uninstall"
+
 rc=0; HOME="$T/h12" bash "$I" --repo "$T" >/dev/null 2>"$T/e12" || rc=$?
 if [ "$rc" = 0 ] || ! grep -q "installer.conf" "$T/e12"; then fail "missing installer.conf lacks a clear error"; fi
 ok "missing installer.conf is reported"

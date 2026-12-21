@@ -135,12 +135,15 @@ function Write-Manifest($base, $m) {
   $lines = foreach ($k in ($m.Keys | Sort-Object)) { "$k`tcopy`t$($m[$k])" }
   [System.IO.File]::WriteAllText($path, (($lines -join "`n") + "`n"))
 }
-# absent | ours | drifted | foreign
+# absent | ours | gone | drifted | foreign. gone: a tracked copy with no files left, so install restores it.
 function Get-State($base, $skill, $m) {
   $t = Join-Path $base $skill
   if (-not (Test-Path -LiteralPath $t)) { return 'absent' }
   if (-not (Test-Path -LiteralPath $t -PathType Container)) { return 'foreign' }
-  if ($m.ContainsKey($skill)) { if ($m[$skill] -eq (Get-TreeHash $t)) { return 'ours' } else { return 'drifted' } }
+  if ($m.ContainsKey($skill)) {
+    if (-not (Get-ChildItem -LiteralPath $t -Recurse -File -Force | Select-Object -First 1)) { return 'gone' }
+    if ($m[$skill] -eq (Get-TreeHash $t)) { return 'ours' } else { return 'drifted' }
+  }
   if (Test-Path -LiteralPath (Join-Path $t $legacyMarker) -PathType Leaf) {
     # Copy made by an older installer: no recorded hash, so it is ours only if untouched.
     if ((Get-TreeHash $t) -eq (Get-TreeHash (Join-Path $src $skill))) { return 'ours' } else { return 'drifted' }
@@ -154,7 +157,7 @@ if ($Action -eq 'doctor') {
     $m = Read-Manifest $base
     foreach ($s in $skillList) {
       $st = Get-State $base $s $m
-      $label = @{ ours = 'OK      '; absent = 'MISSING '; drifted = 'DRIFTED '; foreign = 'FOREIGN ' }[$st]
+      $label = @{ ours = 'OK      '; absent = 'MISSING '; gone = 'MISSING '; drifted = 'DRIFTED '; foreign = 'FOREIGN ' }[$st]
       Write-Output "$label $(Join-Path $base $s)"
       if ($st -ne 'ours') { $bad++ }
     }
@@ -168,7 +171,7 @@ if ($Action -eq 'uninstall') {
     foreach ($s in $skillList) {
       $dst = Join-Path $base $s
       switch (Get-State $base $s $m) {
-        'ours' {
+        { $_ -in 'ours', 'gone' } {
           if ($DryRun) { Write-Output "would remove $dst" }
           else { Remove-Item -LiteralPath $dst -Recurse -Force; $m.Remove($s); Write-Output "removed $dst" }
           $n++

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- A tracked copy with no files left is restored by a plain `install` and
+  reported as `MISSING` by `doctor`; it used to count as drifted.
+- `install.sh --help`.
+
 - `install.ps1`: hashing a tree on a UNC path (a WSL share, a network drive)
   failed with a `Substring` error, so taking over a marker-based copy from
   such a repository aborted.

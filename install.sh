@@ -34,7 +34,8 @@ while [ $# -gt 0 ]; do case "$1" in
   --agents) need "$@"; AGENTS=${2//,/ }; shift;;
   --skills) need "$@"; SKILLS=${2//,/ }; SKILLS_SET=1; shift;;
   --profile) need "$@"; PROFILE=$2; shift;;
-  *) echo "unknown option: $1" >&2; exit 1;; esac; shift; done
+  -h|--help|help) sed -n '2,/^set -eu$/p' "$0" | sed -e '/^set -eu$/d' -e 's/^# \{0,1\}//'; exit 0;;
+  *) echo "unknown option: $1 (try --help)" >&2; exit 1;; esac; shift; done
 if [ -z "$ROOT" ]; then
   d=$HERE
   while [ "$d" != / ] && [ ! -f "$d/installer.conf" ]; do d=$(dirname "$d"); done
@@ -141,7 +142,9 @@ legacy_retire(){
     rmdir "$HOME/$LEGACY_DIR" 2>/dev/null || true
   fi
 }
-# state <base> <skill> -> absent | ours | drifted | foreign
+has_files(){ [ -n "$(find "$1" -type f | head -n 1)" ]; }
+# state <base> <skill> -> absent | ours | gone | drifted | foreign
+# gone: a tracked copy with no files left; nothing of the user's is in it, so install restores it.
 state(){
   t="$1/$2"; rec=$(m_get "$1" "$2")
   if [ -L "$t" ]; then
@@ -150,13 +153,15 @@ state(){
     else case "$l" in */"$2") if [ -e "$t" ]; then echo foreign; else echo ours; fi;; *) echo foreign;; esac; fi
   elif [ -d "$t" ]; then
     case "$rec" in
-      copy*) if [ "$rec" = "copy	$(tree_hash "$t")" ]; then echo ours; else echo drifted; fi;;
+      copy*) if ! has_files "$t"; then echo gone
+             elif [ "$rec" = "copy	$(tree_hash "$t")" ]; then echo ours; else echo drifted; fi;;
       *) if [ -e "$t/$LEGACY_MARKER" ]; then
            # Copy made by an older installer: there is no recorded hash, so it is ours only if untouched.
            if [ "$(tree_hash "$t")" = "$(tree_hash "$SRC/$2")" ]; then echo ours; else echo drifted; fi
          else
            lh=$(legacy_hash "$t" "$2")
            if [ -z "$lh" ]; then echo foreign
+           elif ! has_files "$t"; then echo gone
            elif [ "$lh" = "$(sha <"$t/SKILL.md" | cut -d' ' -f1)" ] && [ "$(find "$t" -type f | wc -l)" -eq 1 ]; then echo ours
            else echo drifted; fi
          fi;;
@@ -171,7 +176,7 @@ do_doctor(){
     st=$(state "$1" "$s")
     case $st in
       ours) echo "OK       $1/$s";;
-      absent) echo "MISSING  $1/$s"; bad=$((bad+1));;
+      absent|gone) echo "MISSING  $1/$s"; bad=$((bad+1));;
       drifted) echo "DRIFTED  $1/$s"; bad=$((bad+1));;
       foreign) echo "FOREIGN  $1/$s"; bad=$((bad+1));;
     esac
@@ -181,7 +186,7 @@ do_uninstall(){
   c=$((c+1))
   for s in $SKILLS; do
     case "$(state "$1" "$s")" in
-      ours)
+      ours|gone)
         if [ "$DRY" = 1 ]; then echo "would remove $1/$s"; else remove_target "$1/$s"; m_del "$1" "$s"; legacy_retire "$1/$s" "$s"; echo "removed $1/$s"; fi
         n=$((n+1));;
       drifted)
