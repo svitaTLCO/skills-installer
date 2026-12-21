@@ -12,6 +12,8 @@
 #   default_mode=symlink|copy   (default: symlink)
 #   legacy_manifest_dir=<dir under HOME>   optional: manifests of an older installer, as
 #                        "<skill> TAB <path>/SKILL.md TAB <sha256>" lines in *.manifest.tsv files
+#   opencode_global_dir=<dir under HOME>   optional: global OpenCode destination
+#                        (default: .config/opencode/skills; .agents/skills is also searched by OpenCode)
 #   profiles=<file>      optional profile table: level|platform|modifier <TAB> name <TAB> skills
 # Profile: [<modifier>+]<level>[+<platform>], e.g. daily+linux.
 # Agents: opencode, claude-code (alias: claude), codex, pi, cursor, aider. Omit --agents to auto-detect.
@@ -42,7 +44,7 @@ CONF="$ROOT/installer.conf"
 if [ ! -f "$CONF" ]; then echo "installer.conf not found above $HERE; pass --repo DIR" >&2; exit 1; fi
 conf(){ awk -F= -v k="$1" '$1==k {sub(/^[^=]*=/,""); print; exit}' "$CONF"; }
 ID=$(conf id); SKILLS_ROOT=$(conf skills_root); PROFILES=$(conf profiles); DEFAULT_MODE=$(conf default_mode)
-LEGACY_DIR=$(conf legacy_manifest_dir)
+LEGACY_DIR=$(conf legacy_manifest_dir); OPENCODE_GLOBAL=$(conf opencode_global_dir)
 if [ -z "$ID" ]; then echo "installer.conf: id is required" >&2; exit 1; fi
 SRC=$(cd "$ROOT/${SKILLS_ROOT:-skills}" 2>/dev/null && pwd) || { echo "installer.conf: skills_root not found: ${SKILLS_ROOT:-skills}" >&2; exit 1; }
 if [ -z "$MODE" ]; then MODE=${DEFAULT_MODE:-symlink}; fi
@@ -99,7 +101,7 @@ else
 fi
 case $SCOPE in global) P=$HOME;; project) P=$PWD;; esac
 base_for(){ case "$1/$SCOPE" in
-  opencode/global) echo "$HOME/.config/opencode/skills";;
+  opencode/global) echo "$HOME/${OPENCODE_GLOBAL:-.config/opencode/skills}";;
   opencode/project) echo "$PWD/.opencode/skills";;
   claude-code/*) echo "$P/.claude/skills";;
   *) echo "$P/.agents/skills";;

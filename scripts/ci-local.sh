@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local gate (there is no hosted CI): run before every push.
-# Needs: bash, and docker (or native shellcheck) for shellcheck and the bash 3.2 run.
+# Needs: bash, and docker (or native shellcheck and pwsh) for shellcheck, bash 3.2 and PowerShell.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 step(){ printf '\n== %s\n' "$1"; }
@@ -16,6 +16,22 @@ if command -v docker >/dev/null 2>&1; then
   docker run --rm -v "$PWD":/mnt:ro -w /mnt bash:3.2 bash tests/test-install.sh | tail -1
 else
   echo "NOT VERIFIED: docker unavailable"
+fi
+
+step "installer regression (PowerShell, pwsh)"
+if command -v pwsh >/dev/null 2>&1; then
+  pwsh -NoProfile -File tests/test-install.ps1 | tail -1
+elif command -v docker >/dev/null 2>&1; then
+  docker run --rm -v "$PWD":/mnt:ro -w /mnt mcr.microsoft.com/powershell:lts-alpine-3.20 pwsh -NoProfile -File tests/test-install.ps1 | tail -1
+else
+  echo "FAIL: need pwsh or docker" >&2; exit 1
+fi
+
+step "installer regression (Windows PowerShell 5.1 via WSL interop)"
+if command -v powershell.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1; then
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$PWD/tests/test-install.ps1")" | tr -d '\r' | tail -1
+else
+  echo "NOT VERIFIED: no Windows host reachable (run this gate from WSL to cover Windows PowerShell 5.1)"
 fi
 
 step "shellcheck"

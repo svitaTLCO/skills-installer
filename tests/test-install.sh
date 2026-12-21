@@ -15,7 +15,7 @@ printf 'id=fixture-a\nskills_root=skills\nprofiles=data/profiles.tsv\ndefault_mo
 printf 'level\tsmall\talpha\nlevel\tbig\talpha beta gamma\nplatform\tone\tenv-one\nplatform\tboth\tenv-one env-two\nmodifier\toffline\t-gamma +delta@platform\n' > "$A/data/profiles.tsv"
 B="$T/repoB"; mkdir -p "$B/docs"
 for s in rule-one rule-two; do mkdir -p "$B/$s"; printf -- '---\nname: %s\ndescription: fixture\n---\nbody\n' "$s" > "$B/$s/SKILL.md"; done
-printf 'id=fixture-b\nskills_root=.\ndefault_mode=copy\nlegacy_manifest_dir=.config/fixture-b-old\n' > "$B/installer.conf"
+printf 'id=fixture-b\nskills_root=.\ndefault_mode=copy\nlegacy_manifest_dir=.config/fixture-b-old\nopencode_global_dir=.agents/skills\n' > "$B/installer.conf"
 MA=.fixture-a-installed
 ia(){ HOME="$H" bash "$I" --repo "$A" "$@"; }
 ib(){ HOME="$H" bash "$I" --repo "$B" "$@"; }
@@ -194,6 +194,13 @@ grep -q "local edit" "$D/rule-two/SKILL.md" || fail "legacy manifest: edited cop
 ib --agents codex --global --force >/dev/null || fail "legacy manifest: --force refused"
 if [ -e "$L" ]; then fail "legacy manifest not retired after migration"; fi
 ok "copies recorded by an older hash manifest are migrated: adopted when intact, drifted when edited"
+
+H="$T/h19"; mkdir -p "$H" "$T/proj19"
+ib --agents opencode --global >/dev/null
+if [ ! -f "$H/.agents/skills/rule-one/SKILL.md" ] || [ -e "$H/.config/opencode" ]; then fail "opencode_global_dir not honored"; fi
+(cd "$T/proj19" && ib --agents opencode --project >/dev/null)
+[ -f "$T/proj19/.opencode/skills/rule-one/SKILL.md" ] || fail "opencode_global_dir must not change the project path"
+ok "opencode_global_dir overrides the global OpenCode destination only"
 
 rc=0; HOME="$T/h12" bash "$I" --repo "$T" >/dev/null 2>"$T/e12" || rc=$?
 if [ "$rc" = 0 ] || ! grep -q "installer.conf" "$T/e12"; then fail "missing installer.conf lacks a clear error"; fi
