@@ -10,6 +10,8 @@
 #   id=<name>            marker and message name (required)
 #   skills_root=<dir>    directory holding <skill>/SKILL.md, relative to the repo (default: skills)
 #   default_mode=symlink|copy   (default: symlink)
+#   legacy_manifest_dir=<dir under HOME>   optional: manifests of an older installer, as
+#                        "<skill> TAB <path>/SKILL.md TAB <sha256>" lines in *.manifest.tsv files
 #   profiles=<file>      optional profile table: level|platform|modifier <TAB> name <TAB> skills
 # Profile: [<modifier>+]<level>[+<platform>], e.g. daily+linux.
 # Agents: opencode, claude-code (alias: claude), codex, pi, cursor, aider. Omit --agents to auto-detect.
@@ -40,6 +42,7 @@ CONF="$ROOT/installer.conf"
 if [ ! -f "$CONF" ]; then echo "installer.conf not found above $HERE; pass --repo DIR" >&2; exit 1; fi
 conf(){ awk -F= -v k="$1" '$1==k {sub(/^[^=]*=/,""); print; exit}' "$CONF"; }
 ID=$(conf id); SKILLS_ROOT=$(conf skills_root); PROFILES=$(conf profiles); DEFAULT_MODE=$(conf default_mode)
+LEGACY_DIR=$(conf legacy_manifest_dir)
 if [ -z "$ID" ]; then echo "installer.conf: id is required" >&2; exit 1; fi
 SRC=$(cd "$ROOT/${SKILLS_ROOT:-skills}" 2>/dev/null && pwd) || { echo "installer.conf: skills_root not found: ${SKILLS_ROOT:-skills}" >&2; exit 1; }
 if [ -z "$MODE" ]; then MODE=${DEFAULT_MODE:-symlink}; fi
@@ -117,7 +120,25 @@ m_del(){
     if [ ! -s "$f" ]; then rm -f "$f"; fi
   fi
 }
-m_set(){ m_del "$1" "$2"; printf '%s\t%s\t%s\n' "$2" "$3" "$4" >>"$(manifest "$1")"; }
+m_set(){ m_del "$1" "$2"; legacy_retire "$1/$2" "$2"; printf '%s\t%s\t%s\n' "$2" "$3" "$4" >>"$(manifest "$1")"; }
+# Hash an older installer recorded for <target dir> <skill>, if any.
+legacy_hash(){
+  if [ -n "$LEGACY_DIR" ] && [ -d "$HOME/$LEGACY_DIR" ]; then
+    cat "$HOME/$LEGACY_DIR"/*.manifest.tsv 2>/dev/null | awk -F'\t' -v k="$2" -v d="$1/SKILL.md" '$1==k && $2==d {print $3; exit}'
+  fi
+}
+# Drop the older installer's record once the new manifest has taken the target over.
+legacy_retire(){
+  if [ -n "$LEGACY_DIR" ] && [ -d "$HOME/$LEGACY_DIR" ]; then
+    for lf in "$HOME/$LEGACY_DIR"/*.manifest.tsv; do
+      if [ -f "$lf" ]; then
+        awk -F'\t' -v k="$2" -v d="$1/SKILL.md" '!($1==k && $2==d)' "$lf" >"$lf.tmp" && mv "$lf.tmp" "$lf"
+        if [ ! -s "$lf" ]; then rm -f "$lf"; fi
+      fi
+    done
+    rmdir "$HOME/$LEGACY_DIR" 2>/dev/null || true
+  fi
+}
 # state <base> <skill> -> absent | ours | drifted | foreign
 state(){
   t="$1/$2"; rec=$(m_get "$1" "$2")
@@ -131,7 +152,12 @@ state(){
       *) if [ -e "$t/$LEGACY_MARKER" ]; then
            # Copy made by an older installer: there is no recorded hash, so it is ours only if untouched.
            if [ "$(tree_hash "$t")" = "$(tree_hash "$SRC/$2")" ]; then echo ours; else echo drifted; fi
-         else echo foreign; fi;;
+         else
+           lh=$(legacy_hash "$t" "$2")
+           if [ -z "$lh" ]; then echo foreign
+           elif [ "$lh" = "$(sha <"$t/SKILL.md" | cut -d' ' -f1)" ] && [ "$(find "$t" -type f | wc -l)" -eq 1 ]; then echo ours
+           else echo drifted; fi
+         fi;;
     esac
   elif [ -e "$t" ]; then echo foreign
   else echo absent; fi
@@ -154,7 +180,7 @@ do_uninstall(){
   for s in $SKILLS; do
     case "$(state "$1" "$s")" in
       ours)
-        if [ "$DRY" = 1 ]; then echo "would remove $1/$s"; else remove_target "$1/$s"; m_del "$1" "$s"; echo "removed $1/$s"; fi
+        if [ "$DRY" = 1 ]; then echo "would remove $1/$s"; else remove_target "$1/$s"; m_del "$1" "$s"; legacy_retire "$1/$s" "$s"; echo "removed $1/$s"; fi
         n=$((n+1));;
       drifted)
         echo "kept $1/$s (modified since install; still tracked: 'install --force' overwrites it)" >&2

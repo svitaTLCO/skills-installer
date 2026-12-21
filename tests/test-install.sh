@@ -15,7 +15,7 @@ printf 'id=fixture-a\nskills_root=skills\nprofiles=data/profiles.tsv\ndefault_mo
 printf 'level\tsmall\talpha\nlevel\tbig\talpha beta gamma\nplatform\tone\tenv-one\nplatform\tboth\tenv-one env-two\nmodifier\toffline\t-gamma +delta@platform\n' > "$A/data/profiles.tsv"
 B="$T/repoB"; mkdir -p "$B/docs"
 for s in rule-one rule-two; do mkdir -p "$B/$s"; printf -- '---\nname: %s\ndescription: fixture\n---\nbody\n' "$s" > "$B/$s/SKILL.md"; done
-printf 'id=fixture-b\nskills_root=.\ndefault_mode=copy\n' > "$B/installer.conf"
+printf 'id=fixture-b\nskills_root=.\ndefault_mode=copy\nlegacy_manifest_dir=.config/fixture-b-old\n' > "$B/installer.conf"
 MA=.fixture-a-installed
 ia(){ HOME="$H" bash "$I" --repo "$A" "$@"; }
 ib(){ HOME="$H" bash "$I" --repo "$B" "$@"; }
@@ -180,6 +180,20 @@ ia --agents claude,opencode --global doctor --skills alpha >/dev/null || fail "H
 ia --agents claude,opencode --global --uninstall >/dev/null
 if [ -e "$H/.claude/skills/alpha" ]; then fail "HOME with spaces: uninstall left content"; fi
 ok "paths with spaces are handled"
+
+# Copies made by an older installer that kept "<skill> TAB <path>/SKILL.md TAB <sha256>" lines under HOME.
+H="$T/h18"; D="$H/.agents/skills"; L="$H/.config/fixture-b-old"; mkdir -p "$D/rule-one" "$D/rule-two" "$L"
+cp "$B/rule-one/SKILL.md" "$D/rule-one/"; cp "$B/rule-two/SKILL.md" "$D/rule-two/"
+h1=$(sha256sum "$D/rule-one/SKILL.md" | cut -d' ' -f1); h2=$(sha256sum "$D/rule-two/SKILL.md" | cut -d' ' -f1)
+printf '%s\t%s\t%s\n' rule-one "$D/rule-one/SKILL.md" "$h1" rule-two "$D/rule-two/SKILL.md" "$h2" > "$L/opencode.manifest.tsv"
+echo "local edit" >> "$D/rule-two/SKILL.md"
+rc=0; ib --agents codex --global >"$T/o18" 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail "legacy manifest: exit $rc, want 2 (one drifted, none foreign)"
+grep -q "^rule-one	copy	" "$D/.fixture-b-manifest.tsv" || fail "legacy manifest: intact copy not adopted"
+grep -q "local edit" "$D/rule-two/SKILL.md" || fail "legacy manifest: edited copy overwritten without --force"
+ib --agents codex --global --force >/dev/null || fail "legacy manifest: --force refused"
+if [ -e "$L" ]; then fail "legacy manifest not retired after migration"; fi
+ok "copies recorded by an older hash manifest are migrated: adopted when intact, drifted when edited"
 
 rc=0; HOME="$T/h12" bash "$I" --repo "$T" >/dev/null 2>"$T/e12" || rc=$?
 if [ "$rc" = 0 ] || ! grep -q "installer.conf" "$T/e12"; then fail "missing installer.conf lacks a clear error"; fi
