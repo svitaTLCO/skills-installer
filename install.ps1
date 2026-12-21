@@ -21,10 +21,11 @@ if (-not $Repo) {
   while ($d -and -not (Test-Path -LiteralPath (Join-Path $d 'installer.conf'))) { $d = Split-Path $d -Parent }
   $Repo = $d
 }
+# ProviderPath, not Path: on a UNC location (a WSL share, a network drive) Path carries a provider prefix.
+if ($Repo -and (Test-Path -LiteralPath $Repo)) { $Repo = (Resolve-Path -LiteralPath $Repo).ProviderPath }
 if (-not $Repo -or -not (Test-Path -LiteralPath (Join-Path $Repo 'installer.conf'))) {
   throw "installer.conf not found above $PSScriptRoot; pass -Repo DIR"
 }
-$Repo = (Resolve-Path -LiteralPath $Repo).Path
 $conf = @{}
 foreach ($line in Get-Content -LiteralPath (Join-Path $Repo 'installer.conf')) {
   $i = $line.IndexOf('=')
@@ -35,7 +36,7 @@ if (-not $id) { throw 'installer.conf: id is required' }
 $skillsRoot = if ($conf['skills_root']) { $conf['skills_root'] } else { 'skills' }
 $src = Join-Path $Repo $skillsRoot
 if (-not (Test-Path -LiteralPath $src -PathType Container)) { throw "installer.conf: skills_root not found: $skillsRoot" }
-$src = (Resolve-Path -LiteralPath $src).Path
+$src = (Resolve-Path -LiteralPath $src).ProviderPath
 $legacyMarker = ".$id-installed"
 
 $all = @('opencode', 'claude-code', 'codex', 'pi', 'cursor', 'aider')
@@ -96,7 +97,7 @@ foreach ($s in $skillList) {
 }
 
 $scope = if ($Project) { 'project' } else { 'global' }
-$root = if ($Project) { (Get-Location).Path } else { $HOME }
+$root = if ($Project) { (Get-Location).ProviderPath } else { $HOME }
 $opencodeGlobal = if ($conf['opencode_global_dir']) { $conf['opencode_global_dir'] } else { '.config/opencode/skills' }
 function Get-SkillBase($agent) {
   switch ($agent) {
@@ -109,7 +110,7 @@ $bases = @($agentList | ForEach-Object { Get-SkillBase $_ } | Sort-Object -Uniqu
 
 # Digest of a directory tree: relative file names and contents, the legacy marker excluded.
 function Get-TreeHash($dir) {
-  $full = (Resolve-Path -LiteralPath $dir).Path
+  $full = (Resolve-Path -LiteralPath $dir).ProviderPath
   $parts = foreach ($f in (Get-ChildItem -LiteralPath $full -Recurse -File -Force | Where-Object { $_.Name -ne $legacyMarker })) {
     $rel = $f.FullName.Substring($full.Length).TrimStart('\', '/').Replace('\', '/')
     "$rel`n$((Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash)"

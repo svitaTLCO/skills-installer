@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- `install.ps1`: hashing a tree on a UNC path (a WSL share, a network drive)
+  failed with a `Substring` error, so taking over a marker-based copy from
+  such a repository aborted.
+
 ## [1.0.0] - 2026-12-21
 
 - `install.sh` and `install.ps1`: one ownership contract based on a manifest

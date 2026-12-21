@@ -130,6 +130,17 @@ try {
   if ((Get-Content -LiteralPath (Join-Path $base 'beta/SKILL.md') -Raw) -notmatch 'local edit') { Fail 'c7: edited legacy copy overwritten' }
   Write-Output 'ok: legacy marker copies: adopted when identical, drifted when edited'
 
+  # A repository reached through a provider-qualified path, which is how PowerShell reports UNC locations.
+  $p = New-Scratch 'c8'
+  $base = Join-Path $p '.claude/skills'
+  New-Item -ItemType Directory -Force -Path $base | Out-Null
+  Copy-Item -LiteralPath (Join-Path $A 'skills/alpha') -Destination (Join-Path $base 'alpha') -Recurse
+  Set-Content -LiteralPath (Join-Path $base 'alpha/.fixture-a-installed') -Value ''
+  $rc = Invoke-Installer @('-Repo', "Microsoft.PowerShell.Core\FileSystem::$A", '-Agents', 'claude', '-Skills', 'alpha', '-Project') $p
+  if ($rc -ne 0) { Fail "c8: provider-qualified repository path: exit $rc" }
+  if (Test-Path -LiteralPath (Join-Path $base 'alpha/.fixture-a-installed')) { Fail 'c8: legacy copy not adopted' }
+  Write-Output 'ok: a provider-qualified (UNC-style) repository path is handled'
+
   Write-Output 'test-install-ps1: all checks passed'
 } finally {
   Remove-Item -LiteralPath $script:tempRoot -Recurse -Force -ErrorAction SilentlyContinue
