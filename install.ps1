@@ -140,6 +140,9 @@ function Get-State($base, $skill, $m) {
   $t = Join-Path $base $skill
   if (-not (Test-Path -LiteralPath $t)) { return 'absent' }
   if (-not (Test-Path -LiteralPath $t -PathType Container)) { return 'foreign' }
+  # Links are install.sh's business: this script only makes copies, and removing a link recursively
+  # could delete what it points to.
+  if ((Get-Item -LiteralPath $t -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) { return 'foreign' }
   if ($m.ContainsKey($skill)) {
     if (-not (Get-ChildItem -LiteralPath $t -Recurse -File -Force | Select-Object -First 1)) { return 'gone' }
     if ($m[$skill] -eq (Get-TreeHash $t)) { return 'ours' } else { return 'drifted' }
@@ -204,7 +207,12 @@ foreach ($base in $bases) {
     $dst = Join-Path $base $s
     $st = Get-State $base $s $m
     if ($st -eq 'drifted' -and -not $Force) {
-      Write-Output "DRIFTED  $dst was modified locally; rerun with -Force to overwrite"
+      if (-not $m.ContainsKey($s) -or $m[$s] -eq 'legacy') {
+        # No hash was recorded at install time, so an edit and an outdated copy look the same.
+        Write-Output "DRIFTED  $dst differs from the current skill (edited, or installed from an older version); rerun with -Force to replace it"
+      } else {
+        Write-Output "DRIFTED  $dst was modified locally; rerun with -Force to overwrite"
+      }
       if (-not $DryRun -and -not $m.ContainsKey($s)) { $m[$s] = 'legacy' }
       $skipped++; continue
     }

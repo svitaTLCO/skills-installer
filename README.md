@@ -55,6 +55,16 @@ Every install is recorded in `.<id>-manifest.tsv` next to the installed
 skills: the mode, and a hash of the copied tree or the link target. A file
 added to, removed from or edited in a copy counts as a modification.
 
+## Limits
+
+- A destination should be managed from one script only. `install.ps1` treats
+  a symlink as not ours and refuses it, and the two scripts compute the tree
+  hash differently, so a copy made by one is reported as `DRIFTED` by the
+  other. Nothing is overwritten without `--force`.
+- A copy made by an older marker-based installer has no recorded hash. If it
+  differs from the current skill, the installer cannot tell an edit from an
+  outdated copy: it reports `DRIFTED` and waits for `--force`.
+
 ## Develop
 
 `bash scripts/ci-local.sh` runs the whole gate locally (there is no hosted CI):

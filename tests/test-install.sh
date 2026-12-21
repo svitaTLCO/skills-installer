@@ -171,6 +171,9 @@ rc=0; ia --agents claude --skills alpha,beta --global --copy >"$T/o16" 2>&1 || r
 [ "$rc" = 2 ] || fail "legacy marker copies: exit $rc, want 2 (one drifted)"
 if [ -e "$D/alpha/$MA" ] || ! grep -q "^alpha" "$D/.fixture-a-manifest.tsv"; then fail "identical legacy copy not adopted into the manifest"; fi
 grep -q "local edit" "$D/beta/SKILL.md" || fail "edited legacy copy overwritten without --force"
+grep -q "DRIFTED.*beta differs from the current skill" "$T/o16" || fail "legacy copy that differs is not described as such"
+rc=0; ia --agents claude --skills beta --global --copy >"$T/o16" 2>&1 || rc=$?
+grep -q "differs from the current skill" "$T/o16" || fail "legacy copy described as locally modified on the second run"
 ok "legacy marker copies: adopted when identical, reported as drifted when edited"
 
 H="$T/h 17 space"; mkdir -p "$H"

@@ -152,6 +152,20 @@ try {
   if ($rc -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $base 'rule-one/SKILL.md'))) { Fail "c9: emptied copy not restored (exit $rc)" }
   Write-Output 'ok: a tracked copy with no files left is restored by install'
 
+  $p = New-Scratch 'c10'
+  $base = Join-Path $p '.claude/skills'
+  New-Item -ItemType Directory -Force -Path $base | Out-Null
+  $linked = $true
+  try { New-Item -ItemType SymbolicLink -Path (Join-Path $base 'alpha') -Target (Join-Path $A 'skills/alpha') -ErrorAction Stop | Out-Null } catch { $linked = $false }
+  if ($linked) {
+    $rc = Invoke-Installer ($ra + @('-Agents', 'claude', '-Skills', 'alpha', '-Project', '-Force')) $p
+    if ($rc -ne 2) { Fail "c10: a symlink target must be refused (exit $rc, want 2)" }
+    if (-not (Test-Path -LiteralPath (Join-Path $A 'skills/alpha/SKILL.md'))) { Fail 'c10: the link target was deleted' }
+    Write-Output 'ok: a symlinked target is refused and what it points to is untouched'
+  } else {
+    Write-Output 'NOT VERIFIED: cannot create symlinks here (needs developer mode or admin rights)'
+  }
+
   Write-Output 'test-install-ps1: all checks passed'
 } finally {
   Remove-Item -LiteralPath $script:tempRoot -Recurse -Force -ErrorAction SilentlyContinue

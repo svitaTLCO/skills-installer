@@ -210,8 +210,14 @@ do_install(){
   for s in $SKILLS; do
     st=$(state "$1" "$s")
     if [ "$st" = drifted ] && [ "$FORCE" != 1 ]; then
-      echo "DRIFTED  $1/$s was modified locally; rerun with --force to overwrite"
-      if [ "$DRY" != 1 ] && [ -z "$(m_get "$1" "$s")" ]; then m_set "$1" "$s" copy legacy; fi
+      rec=$(m_get "$1" "$s")
+      if [ -z "$rec" ] || [ "$rec" = "copy	legacy" ]; then
+        # No hash was recorded at install time, so an edit and an outdated copy look the same.
+        echo "DRIFTED  $1/$s differs from the current skill (edited, or installed from an older version); rerun with --force to replace it"
+      else
+        echo "DRIFTED  $1/$s was modified locally; rerun with --force to overwrite"
+      fi
+      if [ "$DRY" != 1 ] && [ -z "$rec" ]; then m_set "$1" "$s" copy legacy; fi
       skipped=$((skipped+1)); continue
     fi
     if [ "$DRY" = 1 ]; then echo "would install [$SCOPE/$MODE] $1/$s"; n=$((n+1)); continue; fi
